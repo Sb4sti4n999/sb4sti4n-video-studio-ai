@@ -1,0 +1,14 @@
+# Dependencias del worker de demostración para Google Colab.
+#
+# PyTorch y torchvision ya vienen instalados en el runtime de Colab. No se
+# fijan aquí para no reemplazar la build CUDA que Google mantiene.
+#
+# Instalación:
+#   %pip install -q -r colab/worker/requirements.txt
+
+gradio>=6.0,<7
+diffusers>=0.35,<1
+transformers>=4.44,<6
+accelerate>=1.0,<2
+safetensors>=0.4,<1
+pillow>=10,<14

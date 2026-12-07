@@ -256,7 +256,8 @@ descarga o un espejo preparado.
 - Verificación de credenciales y llamadas reales a proveedores (Fase 2).
 - Importación de media y biblioteca de vídeos/guiones (Fase 2).
 - Exportación/transcodificación con FFmpeg y jobs reales (Fase 2).
-- Worker de Colab, relay autenticado y verificación CUDA (Fase 3).
+- Worker de Colab, relay autenticado y verificación CUDA (Fase 3). Existe una
+  demo independiente de imágenes en `colab/worker/`; no está integrada con la app.
 - Generación de vídeo/imagen, voz y guiones (Fases 3–4).
 - Herramientas MCP de Hermes AI (Fase 5).
 

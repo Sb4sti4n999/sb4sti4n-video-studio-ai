@@ -230,6 +230,10 @@ La Fase 1 define:
 No hay implementación de transporte ni conexión de red. El dashboard muestra el
 estado real `not_configured`; no se asume que Colab tenga GPU.
 
+Existe una demo independiente en `colab/worker/` (Gradio + SD-Turbo) que se
+ejecuta dentro de Colab y sirve su interfaz por el proxy autenticado de Google.
+No implementa el trait ni se comunica con la app de escritorio.
+
 Detalle completo en [`colab/README.md`](../colab/README.md).
 
 ## 9. Hermes AI / MCP

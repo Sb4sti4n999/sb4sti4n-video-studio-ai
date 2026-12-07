@@ -1,9 +1,32 @@
-# Preparación de Google Colab — Fase 3
+# Worker de Google Colab — demo de imágenes y diseño de Fase 3
 
-> **Estado:** diseño e interfaces preparadas. No existe worker, túnel, API ni
-> conexión de red en la Fase 1. Esta carpeta no contiene secretos.
+> **Estado:** demo funcional de interfaz en Colab (`worker/app.py` +
+> `SB4STI4N_Studio_Colab.ipynb`). La integración con la aplicación de escritorio,
+> el relay autenticado y la cola de trabajos siguen pendientes. Esta carpeta no
+> contiene secretos.
 
-## Objetivo
+## Abrir la demo en Colab
+
+[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Sb4sti4n999/sb4sti4n-video-studio-ai/blob/main/colab/SB4STI4N_Studio_Colab.ipynb)
+
+La notebook:
+
+1. verifica GPU y CUDA;
+2. clona este repositorio;
+3. instala Gradio y Diffusers;
+4. abre una UI real con generación de imágenes SD-Turbo;
+5. sirve la página por el proxy autenticado de Colab, sin túneles públicos.
+
+Detalles importantes:
+
+- Requiere un entorno de Colab con **GPU**; con CPU la generación se rechaza.
+- La primera generación descarga ~2,5 GB de pesos.
+- SD-Turbo se distribuye bajo la **Stability AI Community License**; revisa la
+  licencia antes de un uso comercial.
+- Esta demo no sustituye la integración de la Fase 3: no hay relay, cola
+  persistente ni comunicación con la app de escritorio.
+
+## Objetivo de la Fase 3
 
 Permitir que la aplicación de escritorio envíe trabajos de generación a un
 worker efímero con GPU en Google Colab y recupere resultados de forma segura,
@@ -191,9 +214,39 @@ En `core/src/pipeline/colab.rs`:
 - trait `ColabTransport` con `worker_status`, `submit`, `job_status`,
   `download_artifact` y `reconnect`.
 
-El trait no tiene implementación en Fase 1. El comando
-`get_pipeline_status` devuelve siempre `WorkerStatus::not_configured()` y
-`cuda_available: null`.
+El trait sigue sin implementación. La demo de imágenes no lo usa: es una página
+independiente para validar Colab. El comando `get_pipeline_status` devuelve
+siempre `WorkerStatus::not_configured()` y `cuda_available: null`.
+
+## Demo implementada (independiente del relay)
+
+Archivos:
+
+- `SB4STI4N_Studio_Colab.ipynb`: notebook lista para abrir en Colab.
+- `worker/app.py`: UI Gradio real con verificación CUDA y SD-Turbo.
+- `worker/requirements.txt`: Gradio, Diffusers, Transformers, Accelerate.
+
+La demo **no** usa `ColabTransport` ni habla con la app de escritorio. Es una
+página independiente para validar el hardware y el flujo de generación de
+imágenes:
+
+1. Gradio escucha únicamente en `127.0.0.1:7860`.
+2. La notebook llama a
+   `google.colab.output.serve_kernel_port_as_window(7860)`.
+3. El acceso pasa por el proxy autenticado de la sesión de Google, sin exponer
+   un túnel público.
+4. Si `torch.cuda.is_available()` es falso, la generación se rechaza con un
+   error explícito. No hay fallback a CPU.
+5. Las imágenes se guardan en `/content/studio-outputs` o en la ruta indicada
+   por `STUDIO_OUTPUT_DIR`.
+
+Variables de entorno admitidas:
+
+| Variable | Valor por defecto | Uso |
+| --- | --- | --- |
+| `STUDIO_MODEL_ID` | `stabilityai/sd-turbo` | Modelo de Diffusers |
+| `STUDIO_OUTPUT_DIR` | `/content/studio-outputs` | Carpeta de PNG |
+| `STUDIO_COLAB_PORT` | `7860` | Puerto local de Gradio |
 
 ## Seguridad
 

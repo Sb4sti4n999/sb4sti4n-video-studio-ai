@@ -7,7 +7,23 @@ inteligencia artificial. Construida sobre **Rust + Tauri 2 + React + TypeScript
 > **Estado: Fase 1 completada.** El núcleo local funciona: dashboard con datos
 > reales, SQLite, creación y listado de proyectos, almacenamiento, pipeline
 > preparado y detección de FFmpeg. Las integraciones de IA, Colab y MCP están
-> documentadas y con interfaces preparadas, pero **no implementadas**.
+> documentadas y con interfaces preparadas, pero **no implementadas** en la app.
+> Además existe una **demo independiente en Google Colab** para generar imágenes
+> con GPU.
+
+[![Abrir demo en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Sb4sti4n999/sb4sti4n-video-studio-ai/blob/main/colab/SB4STI4N_Studio_Colab.ipynb)
+
+## Demo en Google Colab
+
+La notebook [`colab/SB4STI4N_Studio_Colab.ipynb`](colab/SB4STI4N_Studio_Colab.ipynb)
+abre una interfaz Gradio real con verificación CUDA y generación de imágenes
+SD-Turbo usando la GPU de Colab. Se sirve por el proxy autenticado de Colab, sin
+túneles públicos, y no forma parte todavía de la aplicación de escritorio.
+
+- Requiere un entorno de Colab con GPU.
+- La primera generación descarga ~2,5 GB.
+- Sin CUDA, la generación se rechaza; no hay resultados simulados.
+- Licencia del modelo: Stability AI Community License.
 
 ## Características de la Fase 1
 
@@ -25,7 +41,8 @@ inteligencia artificial. Construida sobre **Rust + Tauri 2 + React + TypeScript
 | Espacios de UI para fases futuras | Implementado (informativo) |
 | Claves de API en llavero del SO | Pendiente: Fase 2 |
 | Importación/exportación con FFmpeg | Pendiente: Fase 2 |
-| Worker de Google Colab y verificación CUDA | Pendiente: Fase 3 |
+| Worker de Google Colab y verificación CUDA | Integración pendiente: Fase 3 |
+| Demo de imágenes en Colab (Gradio + SD-Turbo) | Implementada como demo separada |
 | Generación de vídeo, imagen, voz y guiones | Pendiente: Fases 3–4 |
 | Servidor MCP para Hermes AI | Pendiente: Fase 5 |
 

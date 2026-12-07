@@ -30,6 +30,12 @@ src-tauri/gen/
 .cache/
 tmp/
 
+# Python (worker de Colab)
+__pycache__/
+*.py[cod]
+.venv/
+.ipynb_checkpoints/
+
 # Editores y sistema
 .vscode/
 .idea/
