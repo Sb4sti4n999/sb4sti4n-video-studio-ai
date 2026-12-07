@@ -230,15 +230,22 @@ La demo **no** usa `ColabTransport` ni habla con la app de escritorio. Es una
 página independiente para validar el hardware y el flujo de generación de
 imágenes:
 
-1. Gradio escucha únicamente en `127.0.0.1:7860`.
-2. La notebook llama a
+1. Tarjetas de estado con GPU, memoria libre, modelo y acceso.
+2. Presets de tamaño, pasos y semilla reproducible.
+3. Prompts de ejemplo en un acordeón para no saturar el panel.
+4. Galería de la sesión con metadatos y descarga individual.
+5. Descarga conjunta en ZIP con los PNG y sus JSON.
+6. Recuperación de imágenes existentes en `OUTPUT_DIR` tras recargar la página.
+7. Gradio escucha únicamente en `127.0.0.1:7860`.
+8. La notebook llama a
    `google.colab.output.serve_kernel_port_as_window(7860)`.
-3. El acceso pasa por el proxy autenticado de la sesión de Google, sin exponer
+9. El acceso pasa por el proxy autenticado de la sesión de Google, sin exponer
    un túnel público.
-4. Si `torch.cuda.is_available()` es falso, la generación se rechaza con un
-   error explícito. No hay fallback a CPU.
-5. Las imágenes se guardan en `/content/studio-outputs` o en la ruta indicada
-   por `STUDIO_OUTPUT_DIR`.
+10. Si `torch.cuda.is_available()` es falso, la generación se rechaza con un
+    error explícito. No hay fallback a CPU.
+11. Las imágenes se guardan en `/content/studio-outputs` o en la ruta indicada
+    por `STUDIO_OUTPUT_DIR`, junto a un JSON con prompt, semilla, pasos, tamaño y
+    modelo.
 
 Variables de entorno admitidas:
 

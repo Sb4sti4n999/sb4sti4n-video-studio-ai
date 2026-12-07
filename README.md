@@ -20,6 +20,9 @@ abre una interfaz Gradio real con verificación CUDA y generación de imágenes
 SD-Turbo usando la GPU de Colab. Se sirve por el proxy autenticado de Colab, sin
 túneles públicos, y no forma parte todavía de la aplicación de escritorio.
 
+- Tarjetas de estado, presets de tamaño, semilla reproducible y prompts de ejemplo.
+- Galería de sesión, metadatos JSON y descarga individual o en ZIP.
+- Recuperación de imágenes guardadas tras recargar la página.
 - Requiere un entorno de Colab con GPU.
 - La primera generación descarga ~2,5 GB.
 - Sin CUDA, la generación se rechaza; no hay resultados simulados.
