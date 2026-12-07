@@ -23,6 +23,8 @@ túneles públicos, y no forma parte todavía de la aplicación de escritorio.
 - Tarjetas de estado, presets de tamaño, semilla reproducible y prompts de ejemplo.
 - Galería de sesión, metadatos JSON y descarga individual o en ZIP.
 - Recuperación de imágenes guardadas tras recargar la página.
+- Caché local del modelo y sincronización opcional con Google Drive para no
+  descargarlo en cada sesión.
 - Requiere un entorno de Colab con GPU.
 - La primera generación descarga ~2,5 GB.
 - Sin CUDA, la generación se rechaza; no hay resultados simulados.

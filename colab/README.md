@@ -230,20 +230,26 @@ La demo **no** usa `ColabTransport` ni habla con la app de escritorio. Es una
 página independiente para validar el hardware y el flujo de generación de
 imágenes:
 
-1. Tarjetas de estado con GPU, memoria libre, modelo y acceso.
+1. Tarjetas de estado con GPU, memoria libre, modelo, caché y acceso.
 2. Presets de tamaño, pasos y semilla reproducible.
 3. Prompts de ejemplo en un acordeón para no saturar el panel.
 4. Galería de la sesión con metadatos y descarga individual.
 5. Descarga conjunta en ZIP con los PNG y sus JSON.
 6. Recuperación de imágenes existentes en `OUTPUT_DIR` tras recargar la página.
-7. Gradio escucha únicamente en `127.0.0.1:7860`.
-8. La notebook llama a
-   `google.colab.output.serve_kernel_port_as_window(7860)`.
-9. El acceso pasa por el proxy autenticado de la sesión de Google, sin exponer
-   un túnel público.
-10. Si `torch.cuda.is_available()` es falso, la generación se rechaza con un
+7. Caché local del modelo en `/content/models/...` para cargarlo rápido.
+8. Sincronización opcional de los pesos con Google Drive:
+   - la app restaura la copia de Drive al disco local al iniciar;
+   - tras la primera descarga, guarda automáticamente una copia en Drive;
+   - la pestaña **Sistema** permite forzar **Sincronizar a Drive** o
+     **Restaurar desde Drive**.
+9. Gradio escucha únicamente en `127.0.0.1:7860`.
+10. La notebook llama a
+    `google.colab.output.serve_kernel_port_as_window(7860)`.
+11. El acceso pasa por el proxy autenticado de la sesión de Google, sin exponer
+    un túnel público.
+12. Si `torch.cuda.is_available()` es falso, la generación se rechaza con un
     error explícito. No hay fallback a CPU.
-11. Las imágenes se guardan en `/content/studio-outputs` o en la ruta indicada
+13. Las imágenes se guardan en `/content/studio-outputs` o en la ruta indicada
     por `STUDIO_OUTPUT_DIR`, junto a un JSON con prompt, semilla, pasos, tamaño y
     modelo.
 
@@ -252,8 +258,27 @@ Variables de entorno admitidas:
 | Variable | Valor por defecto | Uso |
 | --- | --- | --- |
 | `STUDIO_MODEL_ID` | `stabilityai/sd-turbo` | Modelo de Diffusers |
+| `STUDIO_MODEL_DIR` | `/content/models/stabilityai--sd-turbo` | Caché local del modelo |
+| `STUDIO_MODEL_SYNC_DIR` | vacío | Carpeta de Drive para sincronizar los pesos |
 | `STUDIO_OUTPUT_DIR` | `/content/studio-outputs` | Carpeta de PNG |
 | `STUDIO_COLAB_PORT` | `7860` | Puerto local de Gradio |
+
+### Caché del modelo en Google Drive
+
+Sin `STUDIO_MODEL_SYNC_DIR`, el modelo se descarga en cada sesión nueva de
+Colab. Para conservarlo:
+
+1. Monta Drive (`drive.mount("/content/drive")`).
+2. Define `STUDIO_MODEL_SYNC_DIR` antes de iniciar la app, por ejemplo
+   `/content/drive/MyDrive/sb4sti4n-studio/models/sd-turbo`.
+3. La primera generación descarga los pesos y los copia a esa carpeta.
+4. En una sesión nueva, la app restaura la copia al disco local y carga el
+   modelo desde ahí, sin volver a descargar ~2,5 GB.
+
+La copia en Drive ocupa aproximadamente el mismo espacio que el modelo. La
+restauración se hace al disco temporal de Colab porque cargar Diffusers
+directamente desde Drive es lento e inestable. La notebook ya incluye la celda
+opcional para configurar ambas rutas.
 
 ## Seguridad
 

@@ -58,9 +58,9 @@ Puertas de calidad:
 **Objetivo:** ejecutar modelos de vídeo/imagen en un worker remoto verificable.
 
 Progreso actual: existe una demo independiente en `colab/worker/` con Gradio y
-SD-Turbo, verificación CUDA y acceso por el proxy autenticado de Colab. No hay
-relay, cola persistente ni integración con la app; el resto del alcance sigue
-pendiente.
+SD-Turbo, verificación CUDA, galería de sesión, descarga en ZIP y caché del
+modelo sincronizable con Google Drive. No hay relay, cola persistente ni
+integración con la app; el resto del alcance sigue pendiente.
 
 Alcance:
 

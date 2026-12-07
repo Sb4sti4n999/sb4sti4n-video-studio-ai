@@ -1,8 +1,9 @@
 """Interfaz web del worker de imágenes para Google Colab.
 
-Demo funcional de la Fase 3: verifica CUDA, genera imágenes reales con SD-Turbo
-y sirve una UI Gradio a través del proxy autenticado de Colab. No crea túneles
-públicos, no usa ``share=True`` y no almacena claves.
+Demo funcional de la Fase 3: verifica CUDA, genera imágenes reales con SD-Turbo,
+cachea el modelo en disco y puede sincronizarlo con Google Drive. Sirve una UI
+Gradio a través del proxy autenticado de Colab. No crea túneles públicos, no usa
+``share=True`` y no almacena claves.
 
 Uso local (para revisar la interfaz sin GPU)::
 
@@ -17,6 +18,7 @@ import html
 import json
 import os
 import random
+import shutil
 import subprocess
 import threading
 import zipfile
@@ -29,7 +31,7 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 import gradio as gr  # noqa: E402  (debe ir después de las variables de entorno)
 
 APP_NAME = "sb4sti4n Video Studio AI"
-APP_VERSION = "Colab demo 1.1"
+APP_VERSION = "Colab demo 1.2"
 REPO_URL = "https://github.com/Sb4sti4n999/sb4sti4n-video-studio-ai"
 NOTEBOOK_URL = (
     "https://colab.research.google.com/github/Sb4sti4n999/"
@@ -37,6 +39,12 @@ NOTEBOOK_URL = (
 )
 
 MODEL_ID = os.environ.get("STUDIO_MODEL_ID", "stabilityai/sd-turbo")
+MODEL_SLUG = MODEL_ID.replace("/", "--")
+MODEL_DIR = Path(
+    os.environ.get("STUDIO_MODEL_DIR", f"/content/models/{MODEL_SLUG}")
+)
+MODEL_SYNC_DIR = os.environ.get("STUDIO_MODEL_SYNC_DIR", "").strip()
+MODEL_SYNC_PATH = Path(MODEL_SYNC_DIR) if MODEL_SYNC_DIR else None
 OUTPUT_DIR = Path(os.environ.get("STUDIO_OUTPUT_DIR", "/content/studio-outputs"))
 PORT = int(os.environ.get("STUDIO_COLAB_PORT", "7860"))
 
@@ -101,7 +109,7 @@ footer { display: none !important; }
 .studio-header-right a:hover { border-bottom-color: var(--studio-green); }
 
 .studio-cards {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 10px; margin: 4px 0 12px 0;
 }
 .studio-card {
@@ -186,6 +194,190 @@ def _ensure_output_dir() -> None:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def _format_bytes(size: int) -> str:
+    value = float(max(0, size))
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024
+    return f"{value:.1f} TiB"
+
+
+def _model_ready(path: Path) -> bool:
+    try:
+        return path.is_dir() and (path / "model_index.json").is_file()
+    except OSError:
+        return False
+
+
+def _dir_size(path: Path) -> int:
+    total = 0
+    try:
+        for item in path.rglob("*"):
+            try:
+                if item.is_file():
+                    total += item.stat().st_size
+            except OSError:
+                continue
+    except OSError:
+        return total
+    return total
+
+
+def _copy_tree(
+    source: Path,
+    destination: Path,
+    progress: gr.Progress | None = None,
+    description: str = "Copiando modelo",
+) -> None:
+    """Copia una caché de modelo con progreso y reanudación por tamaño."""
+    if not source.is_dir():
+        raise FileNotFoundError(f"No existe la carpeta de origen: {source}")
+
+    files = [item for item in source.rglob("*") if item.is_file()]
+    total = sum(item.stat().st_size for item in files) or 1
+    copied = 0
+    destination.mkdir(parents=True, exist_ok=True)
+
+    if progress is not None:
+        progress(0.02, desc=f"{description}...")
+
+    for item in files:
+        target = destination / item.relative_to(source)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if target.is_file() and target.stat().st_size == item.stat().st_size:
+                copied += item.stat().st_size
+                continue
+        except OSError:
+            pass
+        shutil.copy2(item, target)
+        copied += item.stat().st_size
+        if progress is not None:
+            progress(
+                min(0.98, 0.02 + 0.96 * copied / total),
+                desc=f"{description} · {copied / total:.0%}",
+            )
+
+    if progress is not None:
+        progress(1.0, desc=f"{description} · 100%")
+
+
+def _model_state(*, include_size: bool = False) -> dict:
+    local_ready = _model_ready(MODEL_DIR)
+    sync_ready = bool(MODEL_SYNC_PATH and _model_ready(MODEL_SYNC_PATH))
+    state = {
+        "local_ready": local_ready,
+        "sync_ready": sync_ready,
+        "sync_configured": MODEL_SYNC_PATH is not None,
+    }
+    if include_size:
+        state["local_size"] = _dir_size(MODEL_DIR) if local_ready else 0
+        state["sync_size"] = _dir_size(MODEL_SYNC_PATH) if sync_ready else 0
+    return state
+
+
+def _allow_patterns() -> list[str] | None:
+    """Limita la descarga de SD-Turbo a los pesos fp16 necesarios."""
+    if MODEL_ID == "stabilityai/sd-turbo":
+        return [
+            "model_index.json",
+            "LICENSE.md",
+            "scheduler/*",
+            "text_encoder/config.json",
+            "text_encoder/model.fp16.safetensors",
+            "tokenizer/*",
+            "unet/config.json",
+            "unet/diffusion_pytorch_model.fp16.safetensors",
+            "vae/config.json",
+            "vae/diffusion_pytorch_model.fp16.safetensors",
+        ]
+    return None
+
+
+def _prepare_model(progress: gr.Progress | None = None) -> str:
+    """Restaura desde Drive, descarga a local y sincroniza si procede."""
+    if _model_ready(MODEL_DIR):
+        if MODEL_SYNC_PATH is not None and not _model_ready(MODEL_SYNC_PATH):
+            _copy_tree(
+                MODEL_DIR,
+                MODEL_SYNC_PATH,
+                progress,
+                "Sincronizando modelo en Drive",
+            )
+        return "local"
+
+    if MODEL_SYNC_PATH is not None and _model_ready(MODEL_SYNC_PATH):
+        if progress is not None:
+            progress(0.02, desc="Restaurando modelo desde Drive...")
+        _copy_tree(
+            MODEL_SYNC_PATH,
+            MODEL_DIR,
+            progress,
+            "Restaurando modelo desde Drive",
+        )
+        return "drive"
+
+    from huggingface_hub import snapshot_download
+
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    if progress is not None:
+        progress(0.02, desc="Descargando modelo (~2,5 GB)...")
+    snapshot_download(
+        repo_id=MODEL_ID,
+        local_dir=str(MODEL_DIR),
+        allow_patterns=_allow_patterns(),
+    )
+
+    if MODEL_SYNC_PATH is not None:
+        if progress is not None:
+            progress(0.80, desc="Guardando modelo en Drive...")
+        _copy_tree(
+            MODEL_DIR,
+            MODEL_SYNC_PATH,
+            progress,
+            "Guardando modelo en Drive",
+        )
+    return "download"
+
+
+def _sync_model(progress: gr.Progress | None = None) -> str:
+    if MODEL_SYNC_PATH is None:
+        raise RuntimeError(
+            "Configura STUDIO_MODEL_SYNC_DIR (por ejemplo, una carpeta de "
+            "Google Drive) antes de iniciar la app."
+        )
+    if not _model_ready(MODEL_DIR):
+        _prepare_model(progress)
+    if not _model_ready(MODEL_DIR):
+        raise RuntimeError("El modelo local no está listo para sincronizar.")
+    _copy_tree(
+        MODEL_DIR,
+        MODEL_SYNC_PATH,
+        progress,
+        "Sincronizando modelo en Drive",
+    )
+    return "Modelo sincronizado en Drive."
+
+
+def _restore_model(progress: gr.Progress | None = None) -> str:
+    if MODEL_SYNC_PATH is None:
+        raise RuntimeError(
+            "Configura STUDIO_MODEL_SYNC_DIR para restaurar desde Drive."
+        )
+    if not _model_ready(MODEL_SYNC_PATH):
+        raise RuntimeError(
+            "No hay una copia válida del modelo en la carpeta de sincronización."
+        )
+    _copy_tree(
+        MODEL_SYNC_PATH,
+        MODEL_DIR,
+        progress,
+        "Restaurando modelo desde Drive",
+    )
+    return "Modelo restaurado desde Drive al disco local de Colab."
+
+
 def _gpu_snapshot() -> dict:
     """Datos reales de la GPU, sin lanzar excepciones."""
     snapshot = {
@@ -236,6 +428,19 @@ def gpu_cards() -> str:
     model_class = "ok" if _pipeline is not None else "warn"
     output_name = OUTPUT_DIR.name or str(OUTPUT_DIR)
 
+    cache = _model_state()
+    if cache["sync_configured"]:
+        if cache["sync_ready"]:
+            cache_value, cache_class, cache_detail = "Drive + local", "ok", "Sincronizado"
+        elif cache["local_ready"]:
+            cache_value, cache_class, cache_detail = "Solo local", "warn", "Sin copia en Drive"
+        else:
+            cache_value, cache_class, cache_detail = "Sin caché", "warn", "Se descargará al generar"
+    elif cache["local_ready"]:
+        cache_value, cache_class, cache_detail = "Local", "ok", "Sin Drive"
+    else:
+        cache_value, cache_class, cache_detail = "Sin caché", "warn", "Se descargará al generar"
+
     return f"""
     <div class="studio-cards">
       <div class="studio-card">
@@ -246,7 +451,14 @@ def gpu_cards() -> str:
       <div class="studio-card">
         <div class="studio-card-label">Modelo</div>
         <div class="studio-card-value {model_class}">{model_value}</div>
-        <div class="studio-card-detail">{html.escape(MODEL_ID)}</div>
+        <div class="studio-card-detail" title="{html.escape(MODEL_ID)}">
+          {html.escape(MODEL_ID.split("/")[-1])}
+        </div>
+      </div>
+      <div class="studio-card">
+        <div class="studio-card-label">Caché del modelo</div>
+        <div class="studio-card-value {cache_class}">{cache_value}</div>
+        <div class="studio-card-detail">{html.escape(cache_detail)}</div>
       </div>
       <div class="studio-card">
         <div class="studio-card-label">Salida</div>
@@ -312,8 +524,9 @@ def gpu_report() -> str:
             lines.extend(
                 [
                     "",
-                    "> La primera generación descarga el modelo (~2,5 GB) y puede "
-                    "tardar varios minutos. Después se usa la caché de la sesión.",
+                    "> La primera generación descarga el modelo (~2,5 GB) o lo "
+                    "restaura desde Drive. Después se carga desde el disco local "
+                    "de Colab.",
                 ]
             )
         else:
@@ -339,6 +552,29 @@ def gpu_report() -> str:
             f"- **App:** `{APP_VERSION}`",
         ]
     )
+    cache = _model_state(include_size=True)
+    lines.extend(
+        [
+            "",
+            "### Caché del modelo",
+            "",
+            f"- **Caché local:** `{MODEL_DIR}` · "
+            f"{'lista' if cache['local_ready'] else 'vacía'}"
+            + (f" · {_format_bytes(cache['local_size'])}" if cache["local_ready"] else ""),
+        ]
+    )
+    if cache["sync_configured"]:
+        lines.append(
+            f"- **Copia en Drive:** `{MODEL_SYNC_PATH}` · "
+            f"{'lista' if cache['sync_ready'] else 'vacía'}"
+            + (f" · {_format_bytes(cache['sync_size'])}" if cache["sync_ready"] else "")
+        )
+    else:
+        lines.append(
+            "- **Copia en Drive:** no configurada. Define "
+            "`STUDIO_MODEL_SYNC_DIR` y reinicia para conservar el modelo "
+            "entre sesiones."
+        )
     if _pipeline_error:
         lines.append(f"- **Último error del modelo:** `{_pipeline_error}`")
     return "\n".join(lines)
@@ -364,20 +600,30 @@ def _load_pipeline(progress: gr.Progress | None = None):
 
         from diffusers import AutoPipelineForText2Image
 
+        # Restaura desde Drive o descarga solo la primera vez. La carga real
+        # siempre se hace desde el disco local de Colab, que es mucho más rápido.
+        source = _prepare_model(progress)
         if progress is not None:
-            progress(0.05, desc="Descargando y cargando SD-Turbo...")
+            label = {
+                "drive": "Restaurado desde Drive",
+                "download": "Descargado desde Hugging Face",
+                "local": "Caché local",
+            }.get(source, "Caché local")
+            progress(0.55, desc=f"{label} · cargando en la GPU...")
 
         try:
             pipe = AutoPipelineForText2Image.from_pretrained(
-                MODEL_ID,
+                str(MODEL_DIR),
                 torch_dtype=torch.float16,
                 variant="fp16",
+                local_files_only=True,
             )
         except Exception:
             # Algunos modelos no publican variante fp16; se usa el peso completo.
             pipe = AutoPipelineForText2Image.from_pretrained(
-                MODEL_ID,
+                str(MODEL_DIR),
                 torch_dtype=torch.float16,
+                local_files_only=True,
             )
 
         pipe = pipe.to("cuda")
@@ -544,6 +790,32 @@ def unload_model():
 
 def refresh_status():
     return gpu_report(), gpu_cards()
+
+
+def sync_model(progress: gr.Progress = gr.Progress()):
+    """Copia la caché local del modelo a Drive para reutilizarla."""
+    try:
+        message = _sync_model(progress)
+    except Exception as exc:
+        return (
+            f"**No se pudo sincronizar el modelo:** `{type(exc).__name__}: {exc}`",
+            gpu_report(),
+            gpu_cards(),
+        )
+    return f"**{message}**", gpu_report(), gpu_cards()
+
+
+def restore_model(progress: gr.Progress = gr.Progress()):
+    """Restaura la caché del modelo desde Drive al disco local de Colab."""
+    try:
+        message = _restore_model(progress)
+    except Exception as exc:
+        return (
+            f"**No se pudo restaurar el modelo:** `{type(exc).__name__}: {exc}`",
+            gpu_report(),
+            gpu_cards(),
+        )
+    return f"**{message}**", gpu_report(), gpu_cards()
 
 
 def randomize_seed() -> int:
@@ -836,27 +1108,61 @@ def build_demo() -> gr.Blocks:
                 zip_message = gr.Markdown()
 
             with gr.Tab("Sistema"):
-                report = gr.Markdown(gpu_report())
-                with gr.Row():
-                    refresh_button = gr.Button(
-                        "Actualizar estado",
-                        variant="secondary",
+                with gr.Column(elem_classes=["studio-panel"]):
+                    gr.HTML(
+                        '<div class="studio-kicker">Runtime</div>'
+                        "<h3 style='margin:0 0 8px 0'>Estado del sistema</h3>"
                     )
-                    preload_button = gr.Button(
-                        "Cargar modelo ahora",
-                        variant="primary",
+                    report = gr.Markdown(gpu_report())
+                    with gr.Row():
+                        refresh_button = gr.Button(
+                            "Actualizar estado",
+                            variant="secondary",
+                        )
+                        preload_button = gr.Button(
+                            "Cargar modelo ahora",
+                            variant="primary",
+                        )
+                        unload_button = gr.Button(
+                            "Liberar GPU",
+                            variant="secondary",
+                        )
+
+                with gr.Column(elem_classes=["studio-panel"]):
+                    gr.HTML(
+                        '<div class="studio-kicker">Persistencia</div>'
+                        "<h3 style='margin:0 0 8px 0'>Caché del modelo</h3>"
                     )
-                    unload_button = gr.Button(
-                        "Liberar GPU",
-                        variant="secondary",
+                    gr.Markdown(
+                        f"""
+                        El modelo se guarda en `{MODEL_DIR}` dentro del disco
+                        temporal de Colab. Si defines `STUDIO_MODEL_SYNC_DIR`
+                        (por ejemplo, una carpeta de Google Drive), la app
+                        sincroniza los pesos para no volver a descargarlos en la
+                        siguiente sesión. Si el modelo no está en local ni en
+                        Drive, la primera sincronización lo descarga (~2,5 GB).
+
+                        **Copia en Drive:** `{MODEL_SYNC_PATH if MODEL_SYNC_PATH else "no configurada"}`
+                        """,
+                        elem_classes=["studio-hint"],
                     )
-                action = gr.Markdown(elem_id="studio-action")
+                    with gr.Row():
+                        sync_button = gr.Button(
+                            "Sincronizar a Drive",
+                            variant="primary",
+                        )
+                        restore_button = gr.Button(
+                            "Restaurar desde Drive",
+                            variant="secondary",
+                        )
+                    action = gr.Markdown(elem_id="studio-action")
+
                 gr.Markdown(
                     f"""
                     ### Cómo funciona
 
                     1. Comprueba CUDA y la memoria real de la GPU.
-                    2. Carga `{MODEL_ID}` solo cuando se pide.
+                    2. Restaura `{MODEL_ID}` desde Drive o lo descarga solo una vez.
                     3. Genera en la GPU y guarda **PNG + JSON** en `{OUTPUT_DIR}`.
                     4. Sirve la UI por el proxy autenticado de Colab.
 
@@ -865,6 +1171,8 @@ def build_demo() -> gr.Blocks:
                     | Variable | Valor actual |
                     | --- | --- |
                     | `STUDIO_MODEL_ID` | `{MODEL_ID}` |
+                    | `STUDIO_MODEL_DIR` | `{MODEL_DIR}` |
+                    | `STUDIO_MODEL_SYNC_DIR` | `{MODEL_SYNC_PATH or "no configurada"}` |
                     | `STUDIO_OUTPUT_DIR` | `{OUTPUT_DIR}` |
                     | `STUDIO_COLAB_PORT` | `{PORT}` |
 
@@ -889,8 +1197,12 @@ def build_demo() -> gr.Blocks:
                     - **No es un servidor permanente.** Al cerrar la sesión
                       desaparecen la página y el modelo cargado.
                     - **No hay GPU garantizada.** La generación se rechaza sin CUDA.
-                    - **Primera descarga:** ~2,5 GB. Después se usa la caché de la
-                      sesión; puedes montar Drive para conservarla.
+                    - **Primera descarga:** ~2,5 GB. Después se usa la caché local
+                      de Colab o la copia de Drive configurada con
+                      `STUDIO_MODEL_SYNC_DIR`.
+                    - **Caché persistente:** monta Google Drive, define
+                      `STUDIO_MODEL_SYNC_DIR` y usa **Sincronizar a Drive** para
+                      reutilizar el modelo en futuras sesiones.
                     - **Licencia:** SD-Turbo usa la Stability AI Community License.
                       Revisa la licencia antes de un uso comercial.
 
@@ -971,6 +1283,14 @@ def build_demo() -> gr.Blocks:
         )
         unload_button.click(
             unload_model,
+            outputs=[action, report, cards],
+        )
+        sync_button.click(
+            sync_model,
+            outputs=[action, report, cards],
+        )
+        restore_button.click(
+            restore_model,
             outputs=[action, report, cards],
         )
 
