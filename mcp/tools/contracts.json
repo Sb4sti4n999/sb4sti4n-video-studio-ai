@@ -1,0 +1,252 @@
+{
+  "schema_version": "1.0",
+  "protocol": "mcp",
+  "phase": 5,
+  "status": "documented_not_implemented",
+  "description": "Contratos previstos para la futura integración de Hermes AI. Este archivo es documentación; no registra ni ejecuta herramientas MCP.",
+  "security": {
+    "accepts_secrets": false,
+    "credential_source": "os_keyring",
+    "arbitrary_paths": false,
+    "network_exposure": "local_stdio_only",
+    "audit_required": true
+  },
+  "tools": [
+    {
+      "name": "studio_status",
+      "description": "Devuelve el estado real de la aplicación, SQLite, FFmpeg y worker remoto.",
+      "phase": 5,
+      "status": "not_implemented",
+      "side_effect": "none",
+      "requires_confirmation": false,
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["app_version", "database", "projects", "worker", "ffmpeg"],
+        "properties": {
+          "app_version": { "type": "string" },
+          "platform": { "type": "string" },
+          "database": {
+            "type": "object",
+            "required": ["connected", "schema_version", "integrity_ok"],
+            "properties": {
+              "connected": { "type": "boolean" },
+              "schema_version": { "type": "integer" },
+              "integrity_ok": { "type": "boolean" }
+            }
+          },
+          "projects": { "type": "integer", "minimum": 0 },
+          "worker": {
+            "type": "object",
+            "required": ["state", "cuda_available"],
+            "properties": {
+              "state": {
+                "enum": ["not_configured", "offline", "connecting", "ready", "busy", "error"]
+              },
+              "cuda_available": { "type": ["boolean", "null"] }
+            }
+          },
+          "ffmpeg": {
+            "type": "object",
+            "required": ["available"],
+            "properties": {
+              "available": { "type": "boolean" },
+              "version": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "project_create",
+      "description": "Crea un proyecto con la misma validación que la interfaz.",
+      "phase": 5,
+      "status": "not_implemented",
+      "side_effect": "database_write",
+      "requires_confirmation": true,
+      "input_schema": {
+        "type": "object",
+        "required": ["name"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "description": "Nombre sin separadores de ruta ni caracteres de control."
+          },
+          "description": {
+            "type": ["string", "null"],
+            "maxLength": 2000
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["id", "name", "status", "created_at"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "status": { "enum": ["draft", "active", "archived"] },
+          "created_at": { "type": "string", "format": "date-time" },
+          "updated_at": { "type": "string", "format": "date-time" }
+        }
+      }
+    },
+    {
+      "name": "project_list",
+      "description": "Lista proyectos guardados en SQLite, ordenados por actualización.",
+      "phase": 5,
+      "status": "not_implemented",
+      "side_effect": "none",
+      "requires_confirmation": false,
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["projects"],
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "name", "status"],
+              "properties": {
+                "id": { "type": "string", "format": "uuid" },
+                "name": { "type": "string" },
+                "description": { "type": "string" },
+                "status": { "enum": ["draft", "active", "archived"] },
+                "created_at": { "type": "string", "format": "date-time" },
+                "updated_at": { "type": "string", "format": "date-time" }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "generation_start",
+      "description": "Encola una generación usando un proveedor configurado. No acepta claves ni rutas.",
+      "phase": 5,
+      "status": "not_implemented",
+      "side_effect": "generation_job",
+      "requires_confirmation": true,
+      "input_schema": {
+        "type": "object",
+        "required": ["project_id", "provider_id", "model_id", "kind", "prompt", "idempotency_key"],
+        "additionalProperties": false,
+        "properties": {
+          "project_id": { "type": "string", "format": "uuid" },
+          "provider_id": { "type": "string" },
+          "model_id": { "type": "string" },
+          "kind": {
+            "enum": ["generation", "analysis"]
+          },
+          "prompt": { "type": "string", "minLength": 1, "maxLength": 20000 },
+          "parameters": {
+            "type": "object",
+            "description": "Parámetros públicos del modelo. Sin credenciales ni URLs."
+          },
+          "expected_artifacts": {
+            "type": "array",
+            "items": { "enum": ["video", "image", "audio", "subtitle", "metadata"] },
+            "minItems": 1
+          },
+          "idempotency_key": { "type": "string", "minLength": 8, "maxLength": 128 }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["job_id", "status"],
+        "properties": {
+          "job_id": { "type": "string", "format": "uuid" },
+          "status": { "enum": ["queued", "running"] }
+        }
+      }
+    },
+    {
+      "name": "generation_status",
+      "description": "Consulta el estado y los artefactos de una generación o exportación.",
+      "phase": 5,
+      "status": "not_implemented",
+      "side_effect": "none",
+      "requires_confirmation": false,
+      "input_schema": {
+        "type": "object",
+        "required": ["job_id"],
+        "additionalProperties": false,
+        "properties": {
+          "job_id": { "type": "string", "format": "uuid" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["job_id", "status", "progress"],
+        "properties": {
+          "job_id": { "type": "string", "format": "uuid" },
+          "status": {
+            "enum": ["queued", "running", "succeeded", "failed", "cancelled"]
+          },
+          "progress": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "message": { "type": ["string", "null"] },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "file_name"],
+              "properties": {
+                "kind": { "enum": ["video", "image", "audio", "subtitle", "archive", "metadata"] },
+                "file_name": { "type": "string" },
+                "size_bytes": { "type": ["integer", "null"], "minimum": 0 },
+                "checksum_sha256": { "type": ["string", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "video_export",
+      "description": "Encola una exportación local con FFmpeg a partir de un artefacto del proyecto.",
+      "phase": 5,
+      "status": "not_implemented",
+      "side_effect": "export_job",
+      "requires_confirmation": true,
+      "input_schema": {
+        "type": "object",
+        "required": ["project_id", "artifact_id", "format", "preset", "idempotency_key"],
+        "additionalProperties": false,
+        "properties": {
+          "project_id": { "type": "string", "format": "uuid" },
+          "artifact_id": { "type": "string" },
+          "format": { "enum": ["mp4", "webm", "mov"] },
+          "preset": { "type": "string", "enum": ["preview", "standard", "high"] },
+          "idempotency_key": { "type": "string", "minLength": 8, "maxLength": 128 }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": ["job_id", "status"],
+        "properties": {
+          "job_id": { "type": "string", "format": "uuid" },
+          "status": { "enum": ["queued"] }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+[package]
+name = "studio-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+description = "Núcleo de dominio, almacenamiento y preparación de integraciones de sb4sti4n Video Studio AI"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+rusqlite.workspace = true
+async-trait.workspace = true
+fs2.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,39 @@
+# Dependencias y artefactos
+
+node_modules/
+dist/
+target/
+src-tauri/target/
+
+# Tauri
+src-tauri/gen/
+.tauri/
+
+# SQLite y datos locales
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Logs y temporales
+*.log
+*.tmp
+*.bak
+.cache/
+tmp/
+
+# Editores y sistema
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
