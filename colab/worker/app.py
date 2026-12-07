@@ -45,6 +45,13 @@ MODEL_DIR = Path(
 )
 MODEL_SYNC_DIR = os.environ.get("STUDIO_MODEL_SYNC_DIR", "").strip()
 MODEL_SYNC_PATH = Path(MODEL_SYNC_DIR) if MODEL_SYNC_DIR else None
+if MODEL_SYNC_PATH is not None:
+    try:
+        # Evita copiar el modelo sobre sí mismo si ambas rutas coinciden.
+        if MODEL_SYNC_PATH.resolve() == MODEL_DIR.resolve():
+            MODEL_SYNC_PATH = None
+    except OSError:
+        pass
 OUTPUT_DIR = Path(os.environ.get("STUDIO_OUTPUT_DIR", "/content/studio-outputs"))
 PORT = int(os.environ.get("STUDIO_COLAB_PORT", "7860"))
 
@@ -437,7 +444,7 @@ def gpu_cards() -> str:
         else:
             cache_value, cache_class, cache_detail = "Sin caché", "warn", "Se descargará al generar"
     elif cache["local_ready"]:
-        cache_value, cache_class, cache_detail = "Local", "ok", "Sin Drive"
+        cache_value, cache_class, cache_detail = "Local", "ok", "Espacio temporal de Colab"
     else:
         cache_value, cache_class, cache_detail = "Sin caché", "warn", "Se descargará al generar"
 
@@ -571,9 +578,9 @@ def gpu_report() -> str:
         )
     else:
         lines.append(
-            "- **Copia en Drive:** no configurada. Define "
-            "`STUDIO_MODEL_SYNC_DIR` y reinicia para conservar el modelo "
-            "entre sesiones."
+            "- **Copia en Drive:** no configurada. El modelo permanece en el "
+            "espacio temporal de Colab y se descargará de nuevo si reinicias "
+            "el entorno. Define `STUDIO_MODEL_SYNC_DIR` para conservarlo."
         )
     if _pipeline_error:
         lines.append(f"- **Último error del modelo:** `{_pipeline_error}`")
@@ -1135,12 +1142,16 @@ def build_demo() -> gr.Blocks:
                     )
                     gr.Markdown(
                         f"""
-                        El modelo se guarda en `{MODEL_DIR}` dentro del disco
-                        temporal de Colab. Si defines `STUDIO_MODEL_SYNC_DIR`
-                        (por ejemplo, una carpeta de Google Drive), la app
-                        sincroniza los pesos para no volver a descargarlos en la
-                        siguiente sesión. Si el modelo no está en local ni en
-                        Drive, la primera sincronización lo descarga (~2,5 GB).
+                        El modelo se cachea por defecto en `{MODEL_DIR}`, dentro
+                        del espacio temporal de Colab. Se reutiliza mientras la
+                        sesión siga activa, sin descargarlo en cada generación.
+
+                        Google Drive es opcional. Si defines
+                        `STUDIO_MODEL_SYNC_DIR` (por ejemplo, una carpeta de
+                        Drive), la app copia los pesos ahí para conservarlos entre
+                        sesiones y los restaura al disco local al iniciar. Si el
+                        modelo no está en local ni en Drive, la primera carga lo
+                        descarga (~2,5 GB).
 
                         **Copia en Drive:** `{MODEL_SYNC_PATH if MODEL_SYNC_PATH else "no configurada"}`
                         """,
@@ -1162,7 +1173,8 @@ def build_demo() -> gr.Blocks:
                     ### Cómo funciona
 
                     1. Comprueba CUDA y la memoria real de la GPU.
-                    2. Restaura `{MODEL_ID}` desde Drive o lo descarga solo una vez.
+                    2. Usa `{MODEL_ID}` desde la caché temporal de Colab o la
+                       restaura desde Drive si está configurado.
                     3. Genera en la GPU y guarda **PNG + JSON** en `{OUTPUT_DIR}`.
                     4. Sirve la UI por el proxy autenticado de Colab.
 
@@ -1198,11 +1210,11 @@ def build_demo() -> gr.Blocks:
                       desaparecen la página y el modelo cargado.
                     - **No hay GPU garantizada.** La generación se rechaza sin CUDA.
                     - **Primera descarga:** ~2,5 GB. Después se usa la caché local
-                      de Colab o la copia de Drive configurada con
-                      `STUDIO_MODEL_SYNC_DIR`.
-                    - **Caché persistente:** monta Google Drive, define
-                      `STUDIO_MODEL_SYNC_DIR` y usa **Sincronizar a Drive** para
-                      reutilizar el modelo en futuras sesiones.
+                      en el espacio temporal de Colab (`{MODEL_DIR}`).
+                    - **Duración de la caché:** el disco `/content` se borra al
+                      reiniciar el entorno. Para conservar el modelo entre
+                      sesiones, monta Google Drive, define
+                      `STUDIO_MODEL_SYNC_DIR` y usa **Sincronizar a Drive**.
                     - **Licencia:** SD-Turbo usa la Stability AI Community License.
                       Revisa la licencia antes de un uso comercial.
 

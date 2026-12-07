@@ -236,7 +236,8 @@ imágenes:
 4. Galería de la sesión con metadatos y descarga individual.
 5. Descarga conjunta en ZIP con los PNG y sus JSON.
 6. Recuperación de imágenes existentes en `OUTPUT_DIR` tras recargar la página.
-7. Caché local del modelo en `/content/models/...` para cargarlo rápido.
+7. Caché local del modelo en `/content/models/...` (espacio temporal de Colab),
+   reutilizada mientras la sesión siga activa.
 8. Sincronización opcional de los pesos con Google Drive:
    - la app restaura la copia de Drive al disco local al iniciar;
    - tras la primera descarga, guarda automáticamente una copia en Drive;
@@ -263,10 +264,15 @@ Variables de entorno admitidas:
 | `STUDIO_OUTPUT_DIR` | `/content/studio-outputs` | Carpeta de PNG |
 | `STUDIO_COLAB_PORT` | `7860` | Puerto local de Gradio |
 
-### Caché del modelo en Google Drive
+### Caché del modelo
 
-Sin `STUDIO_MODEL_SYNC_DIR`, el modelo se descarga en cada sesión nueva de
-Colab. Para conservarlo:
+Por defecto, el modelo se descarga una vez en `/content/models/...`, dentro del
+espacio temporal de Colab. Esa caché se reutiliza en todas las generaciones de la
+misma sesión, pero **se pierde al reiniciar el entorno de ejecución** porque
+`/content` es efímero.
+
+Para conservarlo entre sesiones, configura `STUDIO_MODEL_SYNC_DIR` con una
+carpeta de Google Drive:
 
 1. Monta Drive (`drive.mount("/content/drive")`).
 2. Define `STUDIO_MODEL_SYNC_DIR` antes de iniciar la app, por ejemplo
@@ -277,8 +283,8 @@ Colab. Para conservarlo:
 
 La copia en Drive ocupa aproximadamente el mismo espacio que el modelo. La
 restauración se hace al disco temporal de Colab porque cargar Diffusers
-directamente desde Drive es lento e inestable. La notebook ya incluye la celda
-opcional para configurar ambas rutas.
+directamente desde Drive es lento e inestable. La notebook usa por defecto la
+caché temporal y deja el bloque de Drive comentado como opción.
 
 ## Seguridad
 
